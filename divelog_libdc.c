@@ -33,9 +33,11 @@
 #include <libdivecomputer/parser.h>
 #include <libdivecomputer/version.h>
 
-/* Réponses de Module.divelog.read et write. */
+/* Réponses de Module.divelog.read, write et readCharacteristic. */
 #define JS_TIMEOUT (-1)
 #define JS_IO (-2)
+#define JS_ABSENT (-3)
+#define JS_WRONG_SIZE (-4)
 
 EM_ASYNC_JS(int, js_read, (unsigned char *data, size_t size), {
 	return await Module.divelog.read(data, size);
@@ -43,6 +45,10 @@ EM_ASYNC_JS(int, js_read, (unsigned char *data, size_t size), {
 
 EM_ASYNC_JS(int, js_write, (const unsigned char *data, size_t size), {
 	return await Module.divelog.write(data, size);
+});
+
+EM_ASYNC_JS(int, js_read_characteristic, (const unsigned char *uuid, unsigned char *data, size_t size), {
+	return await Module.divelog.readCharacteristic(uuid, data, size);
 });
 
 EM_ASYNC_JS(void, js_sleep, (unsigned int milliseconds), {
@@ -62,11 +68,11 @@ EM_JS(void, js_dive_raw, (const unsigned char *data, unsigned int size, const un
 	Module.divelog.diveRaw(data, size, fingerprint, fsize);
 });
 EM_JS(void, js_dive_header, (int status, int year, int month, int day, int hour, int minute, int second, int timezone,
-	unsigned int divetime, double maxdepth, int divemode, int ngasmixes, double oxygen, double helium,
-	int has_tmin, double tmin), {
+	unsigned int divetime, double maxdepth, int divemode, int has_tmin, double tmin), {
 	Module.divelog.diveHeader({ status, year, month, day, hour, minute, second, timezone, divetime, maxdepth,
-		divemode, ngasmixes, oxygen, helium, tmin: has_tmin ? tmin : null });
+		divemode, tmin: has_tmin ? tmin : null });
 });
+EM_JS(void, js_gasmix, (double oxygen, double helium), { Module.divelog.gasmix(oxygen, helium); });
 EM_JS(void, js_sample, (int type, double a, double b), { Module.divelog.sample(type, a, b); });
 EM_JS(int, js_dive_end, (int status), { return Module.divelog.diveEnd(status) ? 1 : 0; });
 EM_JS(void, js_descriptor, (const char *vendor, const char *product, unsigned int family, unsigned int model, unsigned int transports), {
@@ -116,10 +122,23 @@ static dc_status_t
 io_ioctl (void *userdata, unsigned int request, void *data, size_t size)
 {
 	/* Le nom Bluetooth sert à certaines familles (Oceanic, Aqualung). Le code
-	 * d'accès et le code PIN des Pelagic i330R, ou la lecture d'une
-	 * caractéristique (Cressi), demanderaient un écran : pas encore pris en charge. */
+	 * d'accès et le code PIN des Pelagic i330R demanderaient un écran : pas
+	 * encore pris en charge. */
 	if (request == DC_IOCTL_BLE_GET_NAME) {
 		return js_name ((char *) data, size) < 0 ? DC_STATUS_UNSUPPORTED : DC_STATUS_SUCCESS;
+	}
+	/* Lecture d'une caractéristique (Cressi, version de l'appareil). Selon
+	 * ble.h : l'UUID dans les 16 premiers octets, la valeur juste après, et
+	 * `size` compte les deux. Comme Subsurface, une valeur d'une autre taille
+	 * que celle demandée est refusée plutôt que tronquée ou complétée. */
+	if (request == DC_IOCTL_BLE_CHARACTERISTIC_READ) {
+		if (size < sizeof (dc_ble_uuid_t)) return DC_STATUS_INVALIDARGS;
+		unsigned char *buffer = (unsigned char *) data;
+		int n = js_read_characteristic (buffer, buffer + sizeof (dc_ble_uuid_t), size - sizeof (dc_ble_uuid_t));
+		if (n == JS_ABSENT) return DC_STATUS_UNSUPPORTED;
+		if (n == JS_WRONG_SIZE) return DC_STATUS_DATAFORMAT;
+		if (n < 0) return DC_STATUS_IO;
+		return DC_STATUS_SUCCESS;
 	}
 	return DC_STATUS_UNSUPPORTED;
 }
@@ -193,17 +212,23 @@ on_dive (const unsigned char *data, unsigned int size, const unsigned char *fing
 		unsigned int divetime = 0, ngasmixes = 0;
 		double maxdepth = 0, tmin = 0;
 		dc_divemode_t divemode = DC_DIVEMODE_OC;
-		dc_gasmix_t gasmix = {0};
 		status = dc_parser_get_datetime (parser, &dt);
 		if (status == DC_STATUS_SUCCESS) status = dc_parser_get_field (parser, DC_FIELD_DIVETIME, 0, &divetime);
 		if (status == DC_STATUS_SUCCESS) status = dc_parser_get_field (parser, DC_FIELD_MAXDEPTH, 0, &maxdepth);
 		dc_parser_get_field (parser, DC_FIELD_DIVEMODE, 0, &divemode);
-		if (dc_parser_get_field (parser, DC_FIELD_GASMIX_COUNT, 0, &ngasmixes) == DC_STATUS_SUCCESS && ngasmixes > 0) {
-			dc_parser_get_field (parser, DC_FIELD_GASMIX, 0, &gasmix);
-		}
 		int has_tmin = dc_parser_get_field (parser, DC_FIELD_TEMPERATURE_MINIMUM, 0, &tmin) == DC_STATUS_SUCCESS;
 		js_dive_header (status, dt.year, dt.month, dt.day, dt.hour, dt.minute, dt.second, dt.timezone,
-			divetime, maxdepth, divemode, ngasmixes, gasmix.oxygen, gasmix.helium, has_tmin, tmin);
+			divetime, maxdepth, divemode, has_tmin, tmin);
+		/* Tous les mélanges, dans l'ordre de libdivecomputer : le JavaScript
+		 * choisit celui qu'il garde (air et nitrox : le nitrox). */
+		if (dc_parser_get_field (parser, DC_FIELD_GASMIX_COUNT, 0, &ngasmixes) == DC_STATUS_SUCCESS) {
+			for (unsigned int i = 0; i < ngasmixes; ++i) {
+				dc_gasmix_t gasmix = {0};
+				if (dc_parser_get_field (parser, DC_FIELD_GASMIX, i, &gasmix) == DC_STATUS_SUCCESS) {
+					js_gasmix (gasmix.oxygen, gasmix.helium);
+				}
+			}
+		}
 		if (status == DC_STATUS_SUCCESS) status = dc_parser_samples_foreach (parser, on_sample, NULL);
 		dc_parser_destroy (parser);
 	}

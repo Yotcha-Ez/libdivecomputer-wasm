@@ -56,6 +56,7 @@ depuis GitHub au même commit.
 | Version de DiveLog | Commit de libdivecomputer | `libdc.wasm` | `libdc.mjs` |
 |---|---|---|---|
 | `divelog-2026-11-15` (première mise en ligne) | `14f92934c0ae` | `0318039310371f169c7f6262b3a339e004de50558442b7390241a6aadd7f77f0` (332 137 octets) | `be3e980160a4b8cd71ea3f57ab7b9023f8affa4b0832a912f248120398fab618` (16 000 octets) |
+| `divelog-2026-12-24` (Cressi en Bluetooth, tous les mélanges) | `14f92934c0ae` | `c75c6d0f024ac73c994f2452598ffaed72f4d24397dd525c356172a7811bfd6a` (332 299 octets) | `35221b51b5003c734da39086b3f48a2785ea71d11f383945c1279c35f31bb290` (16 282 octets) |
 
 Chaque version mise en ligne reçoit une étiquette git dans ce dépôt, publiée
 avant le déploiement.
@@ -103,6 +104,7 @@ page fournit (pointeurs dans `Module.HEAPU8`) :
 |---|---|
 | `read(ptr, size)` → `Promise<number>` | octets reçus de l'appareil, copiés à `ptr` ; `-1` délai dépassé, `-2` erreur |
 | `write(ptr, size)` → `Promise<number>` | envoie `size` octets ; négatif en cas d'erreur |
+| `readCharacteristic(uuid, ptr, size)` → `Promise<number>` | lire une caractéristique Bluetooth (`DC_IOCTL_BLE_CHARACTERISTIC_READ`, employé par Cressi) : `uuid` pointe sur ses 16 octets, la valeur est copiée à `ptr` ; `-2` erreur, `-3` caractéristique absente (`DC_STATUS_UNSUPPORTED`), `-4` taille différente de `size` (`DC_STATUS_DATAFORMAT`) |
 | `timeout` (propriété écrite) | délai de lecture demandé par libdivecomputer, en ms |
 | `purge()` | vider ce qui a été reçu et pas encore lu |
 | `name(ptr, size)` → `number` | écrire le nom Bluetooth de l'appareil ; négatif s'il est inconnu |
@@ -111,7 +113,8 @@ page fournit (pointeurs dans `Module.HEAPU8`) :
 | `devinfo(modèle, micrologiciel, numéro de série, ptr, taille)` → `number` | identité de l'appareil ; écrire à `ptr` (au plus `taille` octets) l'empreinte de la dernière plongée déjà lue, et en rendre la longueur (0 : aucune, tout lire) |
 | `progress(courant, maximum)` | avancement |
 | `diveRaw(ptr, size, empreinte, taille de l'empreinte)` | octets bruts d'une plongée |
-| `diveHeader({ status, year, month, day, hour, minute, second, timezone, divetime, maxdepth, divemode, ngasmixes, oxygen, helium, tmin })` | en-tête relu par `dc_parser` |
+| `diveHeader({ status, year, month, day, hour, minute, second, timezone, divetime, maxdepth, divemode, tmin })` | en-tête relu par `dc_parser` |
+| `gasmix(oxygen, helium)` | un mélange de la plongée (fractions), un appel par mélange dans l'ordre de libdivecomputer, après `diveHeader` |
 | `sample(type, a, b)` | un relevé (temps, profondeur, température, pression, palier) |
 | `diveEnd(status)` → `boolean` | fin de la plongée (`status` : relecture par `dc_parser`) ; vrai pour continuer, faux pour s'arrêter après elle |
 | `descriptor(fabricant, modèle, famille, numéro, transports)` | un modèle, pour `dl_list_ble` |

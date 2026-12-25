@@ -12,11 +12,11 @@
   },
   "inputs": {
     "build.sh": "0ba643b30414e1a1c9fbfee108bc00fc4f5bef1d2bacc2dc87c79c42b26fe30a",
-    "divelog_libdc.c": "45677da6b9b7ccf9177f195eb2a48c0673a052e8a523a9892cd4eb629299022d",
+    "divelog_libdc.c": "476329fefda8a870dddb0fea7b38a53985707490226f3a9532fab95c05bab672",
     "sans_tiocgserial.h": "39dae367c0b35b726aac867989118eed9f5b3f89707330a1f3db9427f8a0b644"
   },
   "outputs": {
-    "libdc.wasm": { "sha256": "0318039310371f169c7f6262b3a339e004de50558442b7390241a6aadd7f77f0", "bytes": 332137 },
-    "libdc.mjs": { "sha256": "be3e980160a4b8cd71ea3f57ab7b9023f8affa4b0832a912f248120398fab618", "bytes": 16000 }
+    "libdc.wasm": { "sha256": "c75c6d0f024ac73c994f2452598ffaed72f4d24397dd525c356172a7811bfd6a", "bytes": 332299 },
+    "libdc.mjs": { "sha256": "35221b51b5003c734da39086b3f48a2785ea71d11f383945c1279c35f31bb290", "bytes": 16282 }
   }
 }
